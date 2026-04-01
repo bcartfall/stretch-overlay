@@ -19,26 +19,25 @@ public:
     HWND    Hwnd() const { return m_hwnd; }
 
     static LRESULT CALLBACK WndProc(HWND hwnd, UINT msg, WPARAM wp, LPARAM lp);
-    static LRESULT CALLBACK PanelWndProc(HWND hwnd, UINT msg, WPARAM wp, LPARAM lp); // New procedure
 
 private:
     void    PlayNext();
     void    OnPlaybackEnded();
     void    CenterOnPrimaryMonitor();
-    void    DrawInfoPanel(HDC hdc); // Simplified signature
+    void    DrawOverlay(HDC hdc);
+    void    DrawInfoPanel(HDC hdc, RECT& rc);
 
-    HWND            m_hwnd = nullptr;
-    HWND            m_hwndPanel = nullptr; // New child window handle
-    bool            m_visible = false;
-    StretchLibrary* m_library = nullptr;
+    HWND            m_hwnd      = nullptr;
+    bool            m_visible   = false;
+    StretchLibrary* m_library   = nullptr;
 
     std::unique_ptr<VideoPlayer>    m_player;
-    const StretchEntry* m_current = nullptr;
+    const StretchEntry*             m_current = nullptr;
 
-    static constexpr int WIDTH = 1280;
+    static constexpr int WIDTH  = 1280;
     static constexpr int HEIGHT = 720;
-    static constexpr int PANEL_HEIGHT = 90; // Moved from local constant
 
+    // Info panel text rendering
     HFONT   m_fontTitle = nullptr;
-    HFONT   m_fontDesc = nullptr;
+    HFONT   m_fontDesc  = nullptr;
 };

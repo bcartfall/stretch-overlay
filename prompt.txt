@@ -1,0 +1,12 @@
+Create a windows native program C++ Win32 using Visual Studio 2022 that puts videos in front of the window showing stretches every time a window with a specific title and className are shown. They are hidden when specific window is closed.
+
+- Do not use VLC, use in-app video player
+- The video overlay window is not fullscreen and has no border or controls, it is centered to the middle of the screen at 1280x720
+- It should show on the primary monitor only
+- It should log in a rotated log file
+
+I will put all the stretches in a folder in the following format:
+- {name}.json (metadata like description and title)
+- {name}.mp4
+
+The stretches are selected at random and do not repeat until the whole list has been shown. The same 2 cannot show in a row when reshuffled.

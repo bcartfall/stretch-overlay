@@ -9,8 +9,9 @@
 #define WM_APP_TARGET_APPEARED  (WM_APP + 10)
 #define WM_APP_TARGET_VANISHED  (WM_APP + 11)
 #define WM_APP_TRAY             (WM_APP + 20)
-#define ID_TRAY_SETTINGS   201
-#define ID_TRAY_EXIT       202
+#define ID_TRAY_SETTINGS        201
+#define ID_TRAY_SHOW_STRETCH    202
+#define ID_TRAY_EXIT            203
 
 struct AppState
 {
@@ -29,12 +30,15 @@ static AppState* g_app = nullptr;
 static void AddTrayIcon(AppState* app)
 {
     NOTIFYICONDATAW& nid = app->nid;
-    nid.cbSize           = sizeof(nid);
-    nid.hWnd             = app->hHost;
-    nid.uID              = 1;
-    nid.uFlags           = NIF_ICON | NIF_MESSAGE | NIF_TIP;
+    nid.cbSize = sizeof(nid);
+    nid.hWnd = app->hHost;
+    nid.uID = 1;
+    nid.uFlags = NIF_ICON | NIF_MESSAGE | NIF_TIP;
     nid.uCallbackMessage = WM_APP_TRAY;
-    nid.hIcon            = LoadIconW(nullptr, IDI_APPLICATION);
+
+    // CHANGE: Load IDI_APP_ICON from the current instance
+    nid.hIcon = LoadIconW(app->hInst, MAKEINTRESOURCEW(IDI_APP_ICON));
+
     wcscpy_s(nid.szTip, L"Stretch Overlay");
     Shell_NotifyIconW(NIM_ADD, &nid);
     LOG_INFO("Tray icon added");
@@ -50,7 +54,8 @@ static void ShowTrayMenu(AppState* app)
 {
     LOG_DEBUG("Showing tray context menu");
     HMENU hMenu = CreatePopupMenu();
-    AppendMenuW(hMenu, MF_STRING, ID_TRAY_SETTINGS, L"Settings...");
+    AppendMenuW(hMenu, MF_STRING, ID_TRAY_SETTINGS, L"Settings");
+    AppendMenuW(hMenu, MF_STRING, ID_TRAY_SHOW_STRETCH, L"Show Stetch");
     AppendMenuW(hMenu, MF_SEPARATOR, 0, nullptr);
     AppendMenuW(hMenu, MF_STRING, ID_TRAY_EXIT, L"Exit");
     POINT pt; GetCursorPos(&pt);
@@ -139,6 +144,13 @@ static LRESULT CALLBACK HostWndProc(HWND hwnd, UINT msg, WPARAM wp, LPARAM lp)
                 }
             }
             break;
+        case ID_TRAY_SHOW_STRETCH:
+            LOG_INFO("Show stretch from system tray");
+            if (app && app->overlay && app->library->Count() > 0)
+                app->overlay->Show();
+            else if (app && app->library->Count() == 0)
+                LOG_WARN("Stretch library is empty");
+            break;
         case ID_TRAY_EXIT:
             LOG_INFO("Exit via tray menu");
             DestroyWindow(hwnd);
@@ -157,6 +169,7 @@ static LRESULT CALLBACK HostWndProc(HWND hwnd, UINT msg, WPARAM wp, LPARAM lp)
 
 int WINAPI wWinMain(HINSTANCE hInst, HINSTANCE, PWSTR, int)
 {
+    // Ensure only one instance of the app is running
     HANDLE hMutex = CreateMutexW(nullptr, TRUE, L"StretchOverlaySingletonMutex");
     if (GetLastError() == ERROR_ALREADY_EXISTS)
     {
@@ -174,27 +187,38 @@ int WINAPI wWinMain(HINSTANCE hInst, HINSTANCE, PWSTR, int)
 
     LOG_INFO("StretchOverlay starting up");
 
+    // Initialize COM for the main thread
     HRESULT hr = CoInitializeEx(nullptr, COINIT_APARTMENTTHREADED);
-    if (FAILED(hr)) { LOG_ERRORF("CoInitializeEx failed (0x" << std::hex << hr << ")"); return 1; }
+    if (FAILED(hr)) {
+        LOG_ERRORF("CoInitializeEx failed (0x" << std::hex << hr << ")");
+        return 1;
+    }
     LOG_DEBUG("COM initialized");
 
+    // Start Media Foundation
     hr = MFStartup(MF_VERSION);
-    if (FAILED(hr)) { LOG_ERRORF("MFStartup failed (0x" << std::hex << hr << ")"); CoUninitialize(); return 1; }
+    if (FAILED(hr)) {
+        LOG_ERRORF("MFStartup failed (0x" << std::hex << hr << ")");
+        CoUninitialize();
+        return 1;
+    }
     LOG_DEBUG("Media Foundation initialized");
 
+    // Initialize Common Controls (for Settings dialog, etc.)
     INITCOMMONCONTROLSEX icc = { sizeof(icc), ICC_WIN95_CLASSES };
     InitCommonControlsEx(&icc);
 
     AppState app;
-    app.hInst   = hInst;
+    app.hInst = hInst;
     app.iniPath = ConfigManager::GetDefaultIniPath();
-    app.config  = ConfigManager::Load(app.iniPath);
-    g_app       = &app;
+    app.config = ConfigManager::Load(app.iniPath);
+    g_app = &app;
     LOG_INFOF("Config loaded from: " << std::string(app.iniPath.begin(), app.iniPath.end()));
 
+    // Determine if this is the first time the app is running
     bool firstRun = app.config.stretchFolder.empty() &&
-                    app.config.watchTitle.empty()     &&
-                    app.config.watchClassName.empty();
+        app.config.watchTitle.empty() &&
+        app.config.watchClassName.empty();
     if (firstRun)
     {
         LOG_INFO("First run — using default paths");
@@ -204,18 +228,31 @@ int WINAPI wWinMain(HINSTANCE hInst, HINSTANCE, PWSTR, int)
         app.config.stretchFolder = std::wstring(exeDir) + L"\\stretches";
     }
 
+    // Register the Host Window Class
     WNDCLASSEXW wc = {};
-    wc.cbSize = sizeof(wc); wc.lpfnWndProc = HostWndProc;
-    wc.hInstance = hInst; wc.lpszClassName = L"StretchOverlayHost";
+    wc.cbSize = sizeof(wc);
+    wc.lpfnWndProc = HostWndProc;
+    wc.hInstance = hInst;
+    wc.lpszClassName = L"StretchOverlayHost";
+
+    // Set the application icon
+    wc.hIcon = LoadIconW(hInst, MAKEINTRESOURCEW(IDI_APP_ICON));
+    wc.hIconSm = LoadIconW(hInst, MAKEINTRESOURCEW(IDI_APP_ICON));
+
     RegisterClassExW(&wc);
 
+    // Create a message-only window to handle tray and watchdog events
     app.hHost = CreateWindowExW(0, L"StretchOverlayHost", L"", 0,
-                                0, 0, 0, 0, HWND_MESSAGE, nullptr, hInst, nullptr);
+        0, 0, 0, 0, HWND_MESSAGE, nullptr, hInst, nullptr);
+
+    // Store AppState pointer in the window for retrieval in WndProc
     SetWindowLongPtrW(app.hHost, GWLP_USERDATA, reinterpret_cast<LONG_PTR>(&app));
     LOG_DEBUG("Host message window created");
 
+    // Initialize System Tray icon
     AddTrayIcon(&app);
 
+    // Prompt user for settings if folder/target is not yet configured
     if (firstRun)
     {
         LOG_INFO("Showing first-run settings dialog");
@@ -226,6 +263,7 @@ int WINAPI wWinMain(HINSTANCE hInst, HINSTANCE, PWSTR, int)
         }
     }
 
+    // Load library, create overlay window, and start watchdog
     ApplyConfig(&app);
 
     LOG_INFO("Entering message loop");
@@ -237,18 +275,23 @@ int WINAPI wWinMain(HINSTANCE hInst, HINSTANCE, PWSTR, int)
     }
 
     LOG_INFO("Shutting down");
+
+    // Cleanup resources in reverse order
     if (app.watchdog) app.watchdog->Stop();
     if (app.overlay)  app.overlay->Hide();
+
     app.overlay.reset();
     app.library.reset();
     app.watchdog.reset();
 
     MFShutdown();
     CoUninitialize();
+
     ReleaseMutex(hMutex);
     CloseHandle(hMutex);
 
     LOG_INFO("Shutdown complete");
     Logger::Instance().Close();
+
     return (int)msg.wParam;
 }

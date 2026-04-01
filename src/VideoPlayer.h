@@ -16,6 +16,7 @@ public:
     HRESULT OpenFile(const std::wstring& path);
     HRESULT Play();
     HRESULT Stop();
+    HRESULT Restart();
     HRESULT Shutdown();
 
     void    SetEndedCallback(PlaybackEndedCallback cb) { m_endedCb = cb; }

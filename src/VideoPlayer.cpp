@@ -268,6 +268,39 @@ HRESULT VideoPlayer::Stop()
     return m_pSession->Stop();
 }
 
+HRESULT VideoPlayer::Restart()
+{
+    if (!m_pSession)
+    {
+        LOG_WARN("VideoPlayer::RestartVideo() called with no session");
+        return E_FAIL;
+    }
+
+    LOG_DEBUG("VideoPlayer: Restarting video to beginning");
+
+    // Initialize the PROPVARIANT to the start position (0)
+    PROPVARIANT varStart;
+    PropVariantInit(&varStart);
+    varStart.vt = VT_I8;
+    varStart.hVal.QuadPart = 0; // 0 ticks (100-nanosecond units)
+
+    // GUID_NULL means "use the current time format" (usually 100-nanosecond units)
+    HRESULT hr = m_pSession->Start(&GUID_NULL, &varStart);
+
+    PropVariantClear(&varStart);
+
+    if (SUCCEEDED(hr))
+    {
+        m_isPlaying = true;
+    }
+    else
+    {
+        LOG_ERRORF("VideoPlayer: Restart failed (0x" << std::hex << hr << ")");
+    }
+
+    return hr;
+}
+
 void VideoPlayer::ResizeVideo(UINT width, UINT height)
 {
     if (!m_pVideoDisplay) return;

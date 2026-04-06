@@ -8,7 +8,7 @@
 
 #define WM_APP_PLAYBACK_END  (WM_APP + 2)
 
-VideoPlayer::VideoPlayer()  = default;
+VideoPlayer::VideoPlayer() = default;
 VideoPlayer::~VideoPlayer() { Shutdown(); }
 
 HRESULT VideoPlayer::Initialize(HWND hwndVideo)
@@ -49,12 +49,12 @@ HRESULT VideoPlayer::OpenFile(const std::wstring& path)
     CHECK_HR(hr);
 
     hr = pResolver->CreateObjectFromURL(path.c_str(), MF_RESOLUTION_MEDIASOURCE,
-                                        nullptr, &objectType, &pSourceUnk);
+        nullptr, &objectType, &pSourceUnk);
     pResolver->Release();
     if (FAILED(hr))
     {
         LOG_ERRORF("VideoPlayer: CreateObjectFromURL failed (0x" << std::hex << hr << ") for '"
-                   << std::string(path.begin(), path.end()) << "'");
+            << std::string(path.begin(), path.end()) << "'");
         return hr;
     }
 
@@ -305,13 +305,21 @@ void VideoPlayer::ResizeVideo(UINT width, UINT height)
 {
     if (!m_pVideoDisplay) return;
     LOG_DEBUGF("VideoPlayer: ResizeVideo(" << width << "x" << height << ")");
-    RECT rc = { 0, 0, (LONG)width, (LONG)height };
-    m_pVideoDisplay->SetVideoPosition(nullptr, &rc);
+
+    // Source: normalized rect covering the entire video frame (no cropping)
+    MFVideoNormalizedRect srcRect = { 0.0f, 0.0f, 1.0f, 1.0f };
+
+    // Destination: pixel rect covering the entire window client area
+    RECT dstRect = { 0, 0, (LONG)width, (LONG)height };
+
+    HRESULT hr = m_pVideoDisplay->SetVideoPosition(&srcRect, &dstRect);
+    if (FAILED(hr))
+        LOG_ERRORF("VideoPlayer: SetVideoPosition failed (0x" << std::hex << hr << ")");
 }
 
 void VideoPlayer::TearDownSession()
 {
-    m_running   = false;
+    m_running = false;
     m_isPlaying = false;
 
     if (m_pVideoDisplay) { m_pVideoDisplay->Release(); m_pVideoDisplay = nullptr; }
@@ -328,7 +336,7 @@ void VideoPlayer::TearDownSession()
         m_eventThread.join();
     }
 
-    if (m_pSource)  { m_pSource->Shutdown();  m_pSource->Release();  m_pSource  = nullptr; }
+    if (m_pSource) { m_pSource->Shutdown();  m_pSource->Release();  m_pSource = nullptr; }
     if (m_pSession) { m_pSession->Shutdown(); m_pSession->Release(); m_pSession = nullptr; }
 
     LOG_DEBUG("VideoPlayer: session torn down");

@@ -5,6 +5,10 @@
 
 #define WM_APP_PLAYBACK_END  (WM_APP + 2)
 
+static constexpr UINT_PTR kVideoSwitchTimerId = 1;
+static constexpr UINT     kVideoSwitchMs      = 30000;  // 30 seconds
+static constexpr int      kVideosPerBreak     = 2;
+
 class OverlayWindow
 {
 public:
@@ -32,7 +36,8 @@ private:
     StretchLibrary* m_library   = nullptr;
 
     std::unique_ptr<VideoPlayer>    m_player;
-    const StretchEntry*             m_current = nullptr;
+    const StretchEntry*             m_current      = nullptr;
+    int                             m_videosPlayed = 0;   // resets each Show()
 
     static constexpr int WIDTH  = 1280;
     static constexpr int HEIGHT = 720;

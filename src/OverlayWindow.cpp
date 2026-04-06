@@ -94,22 +94,32 @@ void OverlayWindow::Show()
     LOG_INFO("OverlayWindow: showing");
     CenterOnPrimaryMonitor();
     ShowWindow(m_hwnd, SW_SHOWNOACTIVATE);
-    m_visible = true;
+    m_visible      = true;
+    m_videosPlayed = 0;
     PlayNext();
 }
 
 void OverlayWindow::Hide()
 {
     LOG_INFO("OverlayWindow: hiding");
+    KillTimer(m_hwnd, kVideoSwitchTimerId);
     if (m_player) m_player->Stop();
     ShowWindow(m_hwnd, SW_HIDE);
-    m_visible = false;
-    m_current = nullptr;
+    m_visible      = false;
+    m_current      = nullptr;
+    m_videosPlayed = 0;
 }
 
 void OverlayWindow::PlayNext()
 {
     if (!m_library) return;
+
+    // Stop if we've already played the allowed number of videos this break
+    if (m_videosPlayed >= kVideosPerBreak)
+    {
+        LOG_INFO("OverlayWindow::PlayNext() — reached video limit");
+        return;
+    }
 
     m_current = m_library->Next();
     if (!m_current)
@@ -118,7 +128,9 @@ void OverlayWindow::PlayNext()
         return;
     }
 
-    LOG_INFOF("OverlayWindow: playing '" << std::string(m_current->title.begin(), m_current->title.end()) << "'");
+    ++m_videosPlayed;
+    LOG_INFOF("OverlayWindow: playing video " << m_videosPlayed << "/" << kVideosPerBreak
+              << " '" << std::string(m_current->title.begin(), m_current->title.end()) << "'");
 
     if (m_player)
     {
@@ -129,20 +141,20 @@ void OverlayWindow::PlayNext()
                        << std::string(m_current->videoPath.begin(), m_current->videoPath.end()) << "'");
     }
 
+    // (Re)start the 30-second switch timer
+    KillTimer(m_hwnd, kVideoSwitchTimerId);
+    SetTimer(m_hwnd, kVideoSwitchTimerId, kVideoSwitchMs, nullptr);
+
     InvalidateRect(m_hwnd, nullptr, FALSE);
 }
 
 void OverlayWindow::OnPlaybackEnded()
 {
-    LOG_DEBUG("OverlayWindow: playback ended — restarting");
+    LOG_DEBUG("OverlayWindow: playback ended — advancing to next video");
     if (!m_visible) return;
 
-    if (m_player) 
-    {
-        // play from beginning
-        m_player->Restart();
-    }
-    //PlayNext();
+    // Video finished before timer
+    m_player->Restart();
 }
 
 void OverlayWindow::DrawInfoPanel(HDC hdc, RECT& /*rc*/)
@@ -207,6 +219,15 @@ LRESULT CALLBACK OverlayWindow::WndProc(HWND hwnd, UINT msg, WPARAM wp, LPARAM l
     {
     case WM_SIZE:
         if (self->m_player) self->m_player->ResizeVideo(LOWORD(lp), HIWORD(lp));
+        return 0;
+
+    case WM_TIMER:
+        if (wp == kVideoSwitchTimerId)
+        {
+            LOG_DEBUG("OverlayWindow: 30-second timer fired — switching video");
+            KillTimer(hwnd, kVideoSwitchTimerId);
+            self->PlayNext();
+        }
         return 0;
 
     case WM_ERASEBKGND:
